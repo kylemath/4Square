@@ -3,7 +3,8 @@
  *            never over the board or a win card. Each is filled the first time its screen is on (a hidden slot has no size).
  *   between  an H5 Games Ads interstitial when the player taps NEXT on the win card (adBreak type 'next'). Google decides
  *            whether an ad actually shows and caps how often (frequencyHint); the next level starts when it closes.
- *            Needs H5 Games Ads approval on the AdSense account (https://adsense.google.com/start/h5-beta/).
+ *            Needs H5 Games Ads approval on the AdSense account (approved 14 Dec 2026). If the API never reports ready
+ *            (script blocked, offline), NEXT goes straight on with no wait.
  *
  * URL overrides: ?ads=off (no ads at all), ?ads=test (banner placeholder, no network), ?ads=h5 (switch `between` on for
  * this visit, with Google's test ads). Off the published domains the test flags are always on, so impressions and clicks
@@ -16,7 +17,7 @@ window.FTH_ADS = {
   client: 'ca-pub-7680225514669783',
   slot: '5167792035',                  // display unit "4square level map", fixed 320 x 50; '' switches the banners off
   gameSlot: '',                        // a separate unit for the play screen, for its own reporting; '' reuses slot
-  between: false,                      // true once H5 Games Ads is approved: an interstitial between levels
+  between: true,                       // H5 Games Ads approved 14 Dec 2026: an interstitial between levels
   frequencyHint: '120s',               // at most about one interstitial every two minutes
 };
 (function () {
@@ -64,13 +65,16 @@ window.FTH_ADS = {
 
   if (between) {
     const push = o => window.adsbygoogle.push(o);
-    push({ preloadAdBreaks: 'on', sound: 'on' });                                       // adConfig
-    // go() runs exactly once: when the break is done, or after 1.5 s if Google never started an ad (script blocked,
-    // offline, not approved yet), so a missing ad can never strand the player on the win card
+    let ready = false;                 // adConfig's onReady: the API is up and ads can be requested
+    push({ preloadAdBreaks: 'on', sound: 'on', onReady: () => { ready = true; } });       // adConfig
+    // go() runs exactly once, when the break is done. Until the API is ready (script blocked, offline) there is no break
+    // at all. Once ready, Google answers within moments: if no ad has started after 4 s the level starts anyway, so a
+    // stalled request can never strand the player on the win card; a late ad then just covers the next board briefly.
     cfg.adBreak = (go, hooks) => {
+      if (!ready) { go(); return; }
       let done = false, started = false;
       const finish = () => { if (done) return; done = true; go(); };
-      setTimeout(() => { if (!started) finish(); }, 1500);
+      setTimeout(() => { if (!started) finish(); }, 4000);
       push({ type: 'next', name: 'level-next',
         beforeAd: () => { started = true; if (hooks && hooks.pause) hooks.pause(); },
         afterAd: () => { if (hooks && hooks.resume) hooks.resume(); },
